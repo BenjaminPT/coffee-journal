@@ -1,9 +1,11 @@
-import { $, $$, debounce, uid, esc } from './util.js';
+import { $, $$, debounce, uid, esc, fmt, mmss } from './util.js';
 import { ic } from './icons.js';
 import { t, setLang, getLang, detectLang } from './i18n.js';
-import { state, load, subscribe, commit, get, remove, restore, upsert, resetAll, importData, loadDemo, brewTitle, clearDemo } from './store.js';
+import { state, load, subscribe, commit, get, remove, restore, upsert, resetAll, importData, loadDemo, brewTitle, clearDemo, ratio } from './store.js';
 import { anim, enter, RM } from './motion.js';
-import { toast, confirmSheet, sheetDepth } from './ui.js';
+import { toast, confirmSheet, sheetDepth, openSheet } from './ui.js';
+import { LIB } from './recipes.js';
+import { navIc } from './bloom.js';
 import { ui, viewBrews, viewProducts, viewProduct, viewBrew, viewGear, viewMore, brewListHtml, productListHtml } from './views.js';
 import { productForm, brewForm, equipForm, methodForm, compareSheet, profileForm } from './forms.js';
 import { openQR, openScanner, recipeUrl, profileUrl, parseShared, deliver, presetFromRecipe } from './share.js';
@@ -16,8 +18,7 @@ setLang(state.settings.lang || detectLang());
 applyTheme();
 
 const view = $('#view');
-const TABS = ['brews', 'products', 'new', 'gear', 'more'];
-let route = { name: 'brews', id: null };
+let route = { name: 'products', id: null };
 let lastDepth = 0;
 let installEvt = null;
 const scrollMem = {};
@@ -27,23 +28,23 @@ function applyTheme() {
   if (th === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.dataset.theme = th;
   const dark = th === 'dark' || (th === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  $('meta[name=theme-color]')?.setAttribute('content', th === 'black' ? '#000000' : dark ? '#17110d' : '#fbf7f1');
+  $('meta[name=theme-color]')?.setAttribute('content', th === 'black' ? '#000000' : dark ? '#1a1613' : '#ece2d0');
 }
 
 function parse() {
-  const [, name = 'brews', id = null] = location.hash.split('/');
-  return { name: ['brews', 'products', 'gear', 'more', 'product', 'brew'].includes(name) ? name : 'brews', id };
+  const [, name = 'products', id = null] = location.hash.split('/');
+  return { name: ['brews', 'products', 'gear', 'more', 'product', 'brew'].includes(name) ? name : 'products', id };
 }
-const depth = (r) => (r.name === 'product' || r.name === 'brew' ? 1 : 0);
-const tabOf = (r) => (r.name === 'product' ? 'products' : r.name === 'brew' ? 'brews' : r.name);
+const depth = (r) => (r.name === 'product' || r.name === 'brew' || r.name === 'gear' ? 1 : 0);
+const tabOf = (r) => (r.name === 'product' ? 'products' : r.name === 'brew' ? 'brews' : r.name === 'gear' ? 'more' : r.name);
 
 /* ───────── Tab bar ───────── */
 function buildTabbar() {
-  const tab = (k, icon, label) => `<button type="button" class="tab" data-tab="${k}" ${tabOf(route) === k ? 'aria-current="page"' : ''}>${ic(icon, 24)}<span>${esc(label)}</span></button>`;
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  $('#tabbar').innerHTML = `${tab('brews', 'journal', t('tab_brews'))}${tab('products', 'bean', t('tab_coffees'))}
-    <button type="button" class="fab" data-act="new-brew" aria-label="${esc(t('new_brew'))}">${ic('plus', 28)}</button>
-    ${tab('gear', 'gear', t('tab_gear'))}${tab('more', 'more', t('tab_more'))}`;
+  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const tab = (k, icon, label) => `<button type="button" class="tab" data-tab="${k}" ${tabOf(route) === k ? 'aria-current="page"' : ''}>${icon}<span>${esc(label)}</span></button>`;
+  $('#tabbar').innerHTML = `${tab('products', ic('bean', 26), t('tab_coffees'))}
+    <button type="button" class="tab" data-act="new-brew" aria-label="${esc(t('new_brew'))}">${navIc('kettle')}<span>${esc(t('tab_brew'))}</span></button>
+    ${tab('brews', navIc('notes'), t('tab_brews'))}${tab('more', navIc('person'), t('tab_more'))}`;
 }
 /* ───────── Rendering ───────── */
 function html() {
@@ -53,7 +54,8 @@ function html() {
     case 'more': return viewMore(!!installEvt);
     case 'product': return viewProduct(route.id);
     case 'brew': return viewBrew(route.id);
-    default: return viewBrews();
+    case 'brews': return viewBrews();
+    default: return viewProducts();
   }
 }
 
@@ -162,7 +164,9 @@ view.addEventListener('change', (e) => {
 
 /* ───────── Actions ───────── */
 const A = {
-  back() { if (navs > 0) history.back(); else location.hash = route.name === 'product' ? '#/products' : '#/brews'; },
+  back() { if (navs > 0) history.back(); else location.hash = route.name === 'product' ? '#/products' : route.name === 'gear' ? '#/more' : '#/brews'; },
+  'pick-bean'(el) { ui.pid = el.dataset.id; refresh(); requestAnimationFrame(() => $('.ftab.on')?.scrollIntoView?.({ inline: 'center', block: 'nearest' })); },
+  'lib-open'(el) { openLib(el.dataset.id); },
   'new-brew'() { brewForm(); },
   'new-product'() { productForm(); },
   'edit-product'(el) { productForm(el.dataset.id); },
@@ -215,6 +219,29 @@ const A = {
   async install() { if (installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; refresh(); } },
   async 'reset-all'() { if (await confirmSheet({ title: t('reset_all'), text: t('reset_confirm'), yes: t('confirm_yes') })) { resetAll(); toast(t('deleted')); } },
 };
+
+function openLib(id) {
+  const r = LIB.find((x) => x.id === id);
+  if (!r) return;
+  const L = (pair) => pair[getLang() === 'ru' ? 0 : 1];
+  const rt = ratio(r.d, r.w);
+  openSheet({
+    title: L(r.title),
+    html: `<p class="muted">${esc(r.brand)} · ${esc(r.method)}</p>
+      <div class="pills" style="margin-top:12px">${rt ? `<span class="pill accent">1:${fmt(rt, 1)}</span>` : ''}<span class="pill">${fmt(r.d)} → ${fmt(r.w)} g</span>${r.t != null ? `<span class="pill">${fmt(r.t)}°C</span>` : ''}${r.s ? `<span class="pill">${mmss(r.s)}</span>` : ''}<span class="pill">${esc(L(r.g))}</span></div>
+      <h3 class="section-t" style="font-size:17px">${esc(t('lib_steps'))}</h3>
+      <ol class="lib-steps">${r.steps.map((x) => `<li>${esc(L(x))}</li>`).join('')}</ol>
+      <div class="note" style="margin-top:14px">${esc(L(r.note))}</div>
+      <p class="hint" style="margin-top:12px">${esc(t('lib_src'))}: <a href="${esc(r.src[1])}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline">${esc(r.src[0])}</a></p>
+      <div class="sheet-foot"><button type="button" class="btn" data-brew>${ic('cup', 20)}${esc(t('lib_brew'))}</button></div>`,
+    onMount(api) {
+      $('[data-brew]', api.sheet).addEventListener('click', async () => {
+        await api.close();
+        brewForm({ preset: { ...presetFromRecipe({ m: r.method, d: r.d, w: r.w, t: r.t, g: L(r.g), e: r.gear ? { br: r.gear } : null }), time: r.s, notes: L(r.note) } });
+      });
+    },
+  });
+}
 
 function deleteWithUndo(kind, id, question, after) {
   confirmSheet({ title: t('delete'), text: question, yes: t('confirm_yes') }).then((ok) => {

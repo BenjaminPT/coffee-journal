@@ -4,8 +4,10 @@ import { ic, starsHtml } from './icons.js';
 import { t, getLang, ROASTS, ROAST_COLORS, EQ_TYPES } from './i18n.js';
 import { state, get, productName, brewTitle, ratio, countable, profile } from './store.js';
 import { brewScene } from './brewscene.js';
+import { stamp, mountains, cherries, topo } from './bloom.js';
+import { LIB } from './recipes.js';
 
-export const ui = { q: '', filter: 'all', compare: false, sel: new Set(), pq: '' };
+export const ui = { q: '', filter: 'all', compare: false, sel: new Set(), pq: '', pid: '' };
 
 const locale = () => (getLang() === 'ru' ? 'ru-RU' : 'en-GB');
 export const fmtDate = (iso, withTime = true) => {
@@ -81,13 +83,37 @@ export function brewCard(b) {
   </article>`;
 }
 
+const libMatches = (r, q) => !q || [pickLang(r.title), r.brand, r.method].join(' ').toLowerCase().includes(q.toLowerCase());
+export function libCard(r) {
+  const ratioV = ratio(r.d, r.w);
+  return `<article class="card brew lib" data-enter>
+    <button type="button" class="card-link" data-act="lib-open" data-id="${r.id}"><span class="sr-only">${esc(pickLang(r.title))}</span></button>
+    <div class="brew-ic">${ic('journal', 24)}</div>
+    <div>
+      <h3>${esc(pickLang(r.title))}<span class="badge rec">${esc(r.brand)}</span></h3>
+      <p class="sub">${esc(r.method)}</p>
+      <div class="pills">
+        ${ratioV ? `<span class="pill accent">1:${fmt(ratioV, 1)}</span>` : ''}
+        <span class="pill">${fmt(r.d)} → ${fmt(r.w)} g</span>
+        ${r.t != null ? `<span class="pill">${tempStr(r.t)}</span>` : ''}
+        ${r.s ? `<span class="pill">${mmss(r.s)}</span>` : ''}
+      </div>
+    </div>
+    <div>${ic('next', 18)}</div>
+  </article>`;
+}
+
 export function brewListHtml() {
   const recipesView = ui.filter === 'recipes';
   let list = state.brews.filter((b) => (b.kind === 'recipe') === recipesView).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   if (ui.filter === 'fav') list = list.filter((b) => b.favorite);
   else if (ui.filter.startsWith('m:')) list = list.filter((b) => b.method === ui.filter.slice(2));
   list = list.filter((b) => brewMatches(b, ui.q));
-  if (!list.length && recipesView && !ui.q) return `<div class="empty"><h2>${esc(t('recipes'))}</h2><p>${esc(t('recipes_empty'))}</p></div>`;
+  if (recipesView) {
+    const lib = LIB.filter((r) => libMatches(r, ui.q));
+    return `<p class="hint">${esc(t('lib_lead'))}</p>${lib.map(libCard).join('')}${list.length ? `<h2 class="section-t">${esc(t('my_recipes'))}</h2>${list.map(brewCard).join('')}` : ''}`
+      + (!lib.length && !list.length ? `<div class="empty"><h2>${esc(t('no_results'))}</h2><p>${esc(t('no_results_p'))}</p></div>` : '');
+  }
   if (!list.length) {
     return state.brews.length
       ? `<div class="empty"><h2>${esc(t('no_results'))}</h2><p>${esc(t('no_results_p'))}</p></div>`
@@ -106,9 +132,9 @@ export function viewBrews() {
     title: t('brews_title'),
     actions: `<button type="button" class="icon-btn" data-act="scan-qr" aria-label="${esc(t('qr_scan'))}">${ic('qr')}</button>` + (hasBrews ? `<button type="button" class="icon-btn" data-act="toggle-compare" aria-pressed="${ui.compare}" aria-label="${esc(t('compare'))}">${ic('compare')}</button>` : ''),
   })}
-  ${hasBrews ? `<div class="search">${ic('search', 20, 'ic-lead')}<input id="q" type="search" inputmode="search" enterkeyhint="search" placeholder="${esc(t('search_brews'))}" value="${esc(ui.q)}" aria-label="${esc(t('search_brews'))}" autocomplete="off">
+  ${true ? `<div class="search">${ic('search', 20, 'ic-lead')}<input id="q" type="search" inputmode="search" enterkeyhint="search" placeholder="${esc(t('search_brews'))}" value="${esc(ui.q)}" aria-label="${esc(t('search_brews'))}" autocomplete="off">
       ${ui.q ? `<button type="button" class="icon-btn clear" data-act="clear-q" aria-label="${esc(t('clear'))}">${ic('x', 18)}</button>` : ''}</div>
-    <div class="chips" role="group" aria-label="${esc(t('filter_all'))}">${chip('all', t('filter_all'))}${chip('fav', t('filter_fav'))}${recipeCount ? chip('recipes', `${t('recipes')} · ${recipeCount}`) : ''}${topMethods.map((m) => chip('m:' + m, m)).join('')}</div>` : ''}
+    <div class="chips" role="group" aria-label="${esc(t('filter_all'))}">${chip('all', t('filter_all'))}${chip('fav', t('filter_fav'))}${chip('recipes', recipeCount ? `${t('recipes')} · ${LIB.length + recipeCount}` : t('recipes'))}${topMethods.map((m) => chip('m:' + m, m)).join('')}</div>` : ''}
   <div class="list" id="brewList">${brewListHtml()}</div>
   ${ui.compare ? `<div class="compare-bar" role="region" aria-label="${esc(t('compare'))}"><span aria-live="polite">${esc(t('compare_n', { n: ui.sel.size }))}</span>
      <button type="button" class="btn small" data-act="do-compare" ${ui.sel.size === 2 ? '' : 'disabled'}>${esc(t('compare'))}</button>
@@ -139,10 +165,52 @@ export function productListHtml() {
         ${p.rating ? `<div style="margin-top:4px">${stars(p.rating)}</div>` : ''}</div></article>`;
   }).join('');
 }
+const pickLang = (pair) => pair[getLang() === 'ru' ? 0 : 1];
+const nameSize = (s) => { const n = [...s].length; return n <= 5 ? 76 : n <= 8 ? 58 : n <= 12 ? 42 : n <= 18 ? 32 : 26; };
+const restDays = (iso) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 864e5)) : null);
+
 export function viewProducts() {
-  return `${header({ title: t('products_title'), actions: `<button type="button" class="icon-btn" data-act="new-product" aria-label="${esc(t('add_coffee'))}">${ic('plus')}</button>` })}
-  ${state.products.length ? `<div class="search">${ic('search', 20, 'ic-lead')}<input id="pq" type="search" enterkeyhint="search" placeholder="${esc(t('search_products'))}" value="${esc(ui.pq)}" aria-label="${esc(t('search_products'))}" autocomplete="off"></div>` : ''}
-  <div class="grid" id="productList">${productListHtml()}</div>`;
+  const list = state.products;
+  const sel = list.find((p) => p.id === ui.pid) || list[0];
+  const home = `<header class="home-head">
+    <div class="wordmark" aria-label="${esc(t('app'))}"><span>coffee</span><span>junior</span></div>
+    ${stamp()}
+    <p class="home-sub">${esc(t('home_sub'))}</p>
+    <p class="hand">${esc(t('tag_1'))}<br>${esc(t('tag_2'))}<br>${esc(t('tag_3'))}<i></i></p>
+    <div class="mtn">${mountains()}</div>
+  </header>`;
+  if (!sel) {
+    return `${home}<div class="folder-wrap">${emptyState({ title: t('empty_products_t'), text: t('empty_products_p'), btn: t('add_coffee'), act: 'new-product' })}</div>`;
+  }
+  const name = productName(sel);
+  const days = restDays(sel.roastDate);
+  const where = [sel.country, sel.region].filter(Boolean).join(' · ');
+  const rest = days == null ? '' : `<div class="frow rest-row"><b>${esc(t('rested_n', { n: days }))}</b>
+      <div class="rest" role="img" aria-label="${esc(t('best_rest'))}"><i class="best"></i><i class="mark" style="left:${Math.min(100, (days / 30) * 100)}%"></i></div>
+      <small>${esc(t('best_rest'))}</small></div>`;
+  const tabs = list.map((p, i) => `<button type="button" role="tab" class="ftab c${i % 3} ${p.id === sel.id ? 'on' : ''}" data-act="pick-bean" data-id="${p.id}" aria-selected="${p.id === sel.id}" style="--lift:${[0, 10, 4, 14, 2][i % 5]}px"><span>${esc(productName(p))}</span></button>`).join('');
+  const roastLine = sel.roast ? `${t('r_' + sel.roast)} ${t('roast_word')}` : '';
+  return `${home}
+  <div class="folder-wrap">
+    <div class="folders" role="tablist" aria-label="${esc(t('products_title'))}">${tabs}<button type="button" class="ftab add" data-act="new-product" aria-label="${esc(t('add_coffee'))}"><span>+</span></button></div>
+    <section class="folder-card" role="tabpanel" data-enter>
+      <div class="fc-top">
+        <div class="fc-name"><h2 style="font-size:${nameSize(name)}px">${esc(name)}</h2><p class="origin">${esc(where || sel.roastery || '')}</p></div>
+        ${sel.altitude ? `<div class="fc-alt">${topo()}<small>${esc(t('grown_at'))}</small><b>${esc(Number(sel.altitude).toLocaleString('en-US'))} M</b></div>` : ''}
+      </div>
+      <div class="fc-rows">
+        ${sel.process ? `<div class="frow"><b>${esc(t('p_' + sel.process))}</b></div>` : ''}
+        ${roastLine ? `<div class="frow"><b>${esc(roastLine)}</b></div>` : ''}
+        ${rest}
+      </div>
+      ${sel.flavors?.length ? `<div class="fc-taste"><small>${esc(t('tastes_like'))}</small><div>${sel.flavors.slice(0, 5).map((f) => `<span class="tchip">${esc(flavorLabel(f))}</span>`).join('')}</div></div>` : ''}
+      ${cherries()}
+      <div class="fc-actions">
+        <button type="button" class="btn small" data-act="brew-product" data-id="${sel.id}">${ic('cup', 18)}${esc(t('brew_this'))}</button>
+        <a class="btn small secondary" href="#/product/${sel.id}">${esc(t('open_bean'))}</a>
+      </div>
+    </section>
+  </div>`;
 }
 
 export function viewProduct(id) {
@@ -217,7 +285,7 @@ export function viewBrew(id) {
 /* ───────── Gear ───────── */
 export function viewGear() {
   const groups = EQ_TYPES.map((tp) => ({ tp, items: state.equipment.filter((e) => e.type === tp) })).filter((g) => g.items.length);
-  return `${header({ title: t('gear_title'), actions: `<button type="button" class="icon-btn" data-act="new-equip" aria-label="${esc(t('eq_add'))}">${ic('plus')}</button>` })}
+  return `${header({ title: t('gear_title'), back: true, actions: `<button type="button" class="icon-btn" data-act="new-equip" aria-label="${esc(t('eq_add'))}">${ic('plus')}</button>` })}
   ${groups.length ? groups.map((g) => `<h2 class="section-t">${esc(t('eq_' + g.tp))}</h2><div class="list">${g.items.map((e) => `
       <div class="list-row" data-enter><div class="main"><b>${esc(e.name)}</b>${e.notes ? `<span>${esc(e.notes)}</span>` : ''}</div>
       <button type="button" class="icon-btn" data-act="edit-equip" data-id="${e.id}" aria-label="${esc(t('edit'))}: ${esc(e.name)}">${ic('edit', 20)}</button></div>`).join('')}</div>`).join('')
@@ -277,6 +345,9 @@ export function viewMore(installable) {
     : `<p class="muted">${esc(t('st_none'))}</p>`}
   <p class="hint" style="margin-top:12px">${esc(t('st_note'))}</p>
   <h2 class="section-t">${esc(t('data_t'))}</h2>
+  <div class="menu" style="margin-bottom:10px">
+    <a href="#/gear">${ic('gear')}<span class="grow">${esc(t('gear_link'))}</span>${ic('next', 18)}</a>
+  </div>
   <div class="menu">
     <button type="button" data-act="exp-pdf">${ic('file')}<span class="grow">${esc(t('exp_pdf'))}</span>${ic('next', 18)}</button>
     <button type="button" data-act="exp-csv">${ic('download')}<span class="grow">${esc(t('exp_csv'))}</span>${ic('next', 18)}</button>
