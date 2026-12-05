@@ -74,3 +74,8 @@ export function enter(list, o = {}) {
 
 /** Spring "pop" for toggles/stars. */
 export const pop = (el) => anim(el, { scale: [0.8, 1] }, { spring: true, stiffness: 520, damping: 18 });
+
+/** Pause looping SVG scenes (brew logo etc.) while off-screen or when the tab is hidden: same look, no wasted frames. */
+const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('paused', !e.isIntersecting)), { rootMargin: '40px' }) : null;
+export const watchLoops = (root = document) => io && root.querySelectorAll('.bs').forEach((el) => io.observe(el));
+document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('tab-hidden', document.hidden));

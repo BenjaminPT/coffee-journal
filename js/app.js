@@ -2,7 +2,7 @@ import { $, $$, debounce, uid, esc, fmt, mmss } from './util.js';
 import { ic } from './icons.js';
 import { t, setLang, getLang, detectLang } from './i18n.js';
 import { state, load, subscribe, commit, get, remove, restore, upsert, resetAll, importData, loadDemo, brewTitle, clearDemo, ratio } from './store.js';
-import { anim, enter, RM } from './motion.js';
+import { anim, enter, RM, watchLoops } from './motion.js';
 import { toast, confirmSheet, sheetDepth, openSheet } from './ui.js';
 import { LIB } from './recipes.js';
 import { navIc } from './bloom.js';
@@ -65,6 +65,7 @@ function render({ animate = true, dir = 0 } = {}) {
   if (out == null) { location.hash = '#/' + (route.name === 'product' ? 'products' : 'brews'); return; }
   view.innerHTML = out;
   watchSticky();
+  watchLoops(view);
   $$('[data-tab]').forEach((b) => (b.dataset.tab === tabOf(route) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   if (animate) {
     if (dir) anim(view, { opacity: [0, 1], x: [dir * 28, 0] }, { duration: 0.38 });
@@ -165,7 +166,23 @@ view.addEventListener('change', (e) => {
 /* ───────── Actions ───────── */
 const A = {
   back() { if (navs > 0) history.back(); else location.hash = route.name === 'product' ? '#/products' : route.name === 'gear' ? '#/more' : '#/brews'; },
-  'pick-bean'(el) { ui.pid = el.dataset.id; refresh(); requestAnimationFrame(() => $('.ftab.on')?.scrollIntoView?.({ inline: 'center', block: 'nearest' })); },
+  'pick-bean'(el) {
+    if (ui.pid === el.dataset.id) return;
+    ui.pid = el.dataset.id;
+    const wrap = $('.folder-wrap', view);
+    if (!wrap) { refresh(); return; }
+    // swap only the folder part: header art stays put, no flicker, tab strip keeps its scroll
+    const left = $('.folders', wrap)?.scrollLeft || 0;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = viewProducts();
+    wrap.replaceWith($('.folder-wrap', tmp));
+    const nw = $('.folder-wrap', view);
+    const strip = $('.folders', nw);
+    strip.scrollLeft = left;
+    const on = $('.ftab.on', strip);
+    if (on) { const r = on.getBoundingClientRect(), sr = strip.getBoundingClientRect(); if (r.left < sr.left + 8 || r.right > sr.right - 8) strip.scrollTo({ left: strip.scrollLeft + (r.left + r.width / 2) - (sr.left + sr.width / 2), behavior: RM.matches ? 'auto' : 'smooth' }); }
+    anim($('.folder-card', nw), { opacity: [0.4, 1], y: [10, 0] }, { duration: 0.28 });
+  },
   'lib-open'(el) { openLib(el.dataset.id); },
   'new-brew'() { brewForm(); },
   'new-product'() { productForm(); },

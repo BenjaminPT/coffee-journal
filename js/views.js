@@ -126,7 +126,9 @@ export function viewBrews() {
   const recipeCount = state.brews.filter((b) => b.kind === 'recipe').length;
   const topMethods = Object.entries(state.brews.filter((b) => b.kind !== 'recipe').reduce((m, b) => ((m[b.method] = (m[b.method] || 0) + 1), m), {}))
     .sort((a, b) => b[1] - a[1]).slice(0, 5).map((x) => x[0]);
-  const chip = (id, label) => `<button type="button" class="chip" data-act="filter" data-f="${esc(id)}" aria-pressed="${ui.filter === id}">${esc(label)}</button>`;
+  const chip = (id, label) => (id === 'recipes' && ui.filter === 'recipes'
+    ? `<button type="button" class="chip" data-act="filter" data-f="all" aria-pressed="true" aria-label="${esc(t('close'))}">${esc(label)}<svg class="chip-x" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>`
+    : `<button type="button" class="chip" data-act="filter" data-f="${esc(id)}" aria-pressed="${ui.filter === id}">${esc(label)}</button>`);
   const hasBrews = state.brews.length > 0;
   return `${header({
     title: t('brews_title'),

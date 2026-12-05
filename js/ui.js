@@ -38,7 +38,7 @@ export function openSheet({ title, html, onMount, onClose, strict = false }) {
     <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
       <div class="sheet-grab" aria-hidden="true"></div>
       <header class="sheet-head"><h2 id="sheetTitle">${esc(title)}</h2>
-        <button type="button" class="icon-btn" data-sheet-close aria-label="${esc(t('close'))}">${ic('x')}</button></header>
+        <button type="button" class="x-btn" data-sheet-close aria-label="${esc(t('close'))}"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg></button></header>
       <div class="sheet-body">${html}</div>
     </section>`;
   $('#sheetRoot').appendChild(wrap);
